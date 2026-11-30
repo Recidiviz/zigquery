@@ -984,5 +984,9 @@ fn serverModule(
         },
     });
     mod.linkLibrary(deps.nanoarrow);
+    // @embedFile reads only inside the module root, so the vendored document comes in by name.
+    mod.addAnonymousImport("bigquery_v2_discovery.json", .{
+        .root_source_file = b.path("third_party/googleapis/bigquery_v2_discovery.json"),
+    });
     return mod;
 }
