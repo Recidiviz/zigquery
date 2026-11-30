@@ -41,6 +41,14 @@ BIGQUERY_EMULATOR_REPOSITORY=zigquery-emulator BIGQUERY_EMULATOR_VERSION=ci \
 CI's `python integration` job builds the image from the same static `dist`
 binary a release ships and runs the suite against it.
 
+### bq
+
+`bq_cli_test.py` runs the `bq` command-line tool from the Google Cloud SDK against the
+emulator. It skips when `bq` is not on `PATH`, and fails instead when `CI` is set. The tests
+need no gcloud login: they pass a placeholder `--oauth_access_token` and point
+`CLOUDSDK_CONFIG` at an empty directory, so your own account and default project are not read.
+CI pins the Cloud SDK version in the `python integration` job.
+
 ### Environment variables
 
 | Variable | Default | |

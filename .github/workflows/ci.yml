@@ -195,6 +195,11 @@ jobs:
           enable-cache: true
           cache-dependency-glob: test/python/uv.lock
 
+      # bq_cli_test.py drives bq, which ships in the Cloud SDK. No credentials are configured.
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+        with:
+          version: 558.0.0
+
       - name: pytest
         working-directory: test/python
         env:
