@@ -1858,16 +1858,20 @@ googlesql/compliance/exists_functions	exists_functions_12
 googlesql/compliance/exists_functions	exists_functions_13
 googlesql/compliance/exists_functions	empty_array
 googlesql/compliance/exists_functions	null_array
+googlesql/compliance/exists_functions	correlated_filter_table
 googlesql/compliance/exists_functions	correlated_unnest
 googlesql/compliance/exists_functions	correlated_unnest_filter_table
 googlesql/compliance/exists_functions	select_uncorrelated_constant
 googlesql/compliance/exists_functions	select_uncorrelated_table
+googlesql/compliance/exists_functions	select_correlated_table
 googlesql/compliance/exists_functions	select_correlated_unnest
 googlesql/compliance/exists_functions	case_uncorrelated_constant
 googlesql/compliance/exists_functions	case_uncorrelated_table
+googlesql/compliance/exists_functions	case_correlated_table
 googlesql/compliance/exists_functions	case_correlated_unnest
 googlesql/compliance/exists_functions	if_uncorrelated_constant
 googlesql/compliance/exists_functions	if_uncorrelated_table
+googlesql/compliance/exists_functions	if_correlated_table
 googlesql/compliance/exists_functions	if_correlated_unnest
 googlesql/compliance/exists_functions	on_uncorrelated_constant
 googlesql/compliance/exists_functions	on_uncorrelated_table
@@ -1882,6 +1886,7 @@ googlesql/compliance/exists_functions	having_uncorrelated_table
 googlesql/compliance/exists_functions	having_correlated_table
 googlesql/compliance/exists_functions	order_by_uncorrelated_constant
 googlesql/compliance/exists_functions	order_by_uncorrelated_table
+googlesql/compliance/exists_functions	order_by_correlated_table
 googlesql/compliance/exists_functions	order_by_correlated_unnest
 googlesql/compliance/generate_uuid	regexp
 googlesql/compliance/generate_uuid	with
@@ -5352,6 +5357,25 @@ zigquery/syntax/query/qualify	qualify without group by / where / having
 zigquery/syntax/query/qualify	qualify group
 zigquery/syntax/query/qualify	qualify direct
 zigquery/syntax/query/subquery_array	subquery expr with array type
+zigquery/syntax/query/subquery_correlated_same_name	scalar count subquery
+zigquery/syntax/query/subquery_correlated_same_name	outer column written first in the comparison
+zigquery/syntax/query/subquery_correlated_same_name	tables without aliases
+zigquery/syntax/query/subquery_correlated_same_name	array subquery
+zigquery/syntax/query/subquery_correlated_same_name	exists subquery in the select list
+zigquery/syntax/query/subquery_correlated_same_name	exists subquery in the filter
+zigquery/syntax/query/subquery_correlated_same_name	in subquery
+zigquery/syntax/query/subquery_correlated_same_name	outer query with its own filter
+zigquery/syntax/query/subquery_correlated_same_name	subquery reads a view
+zigquery/syntax/query/subquery_correlated_same_name	outer query reads a view
+zigquery/syntax/query/subquery_correlated_same_name	same table inside and outside
+zigquery/syntax/query/subquery_correlated_same_name	shared name on a column that is not the key
+zigquery/syntax/query/subquery_correlated_same_name	shared name read in the subquery's select list
+zigquery/syntax/query/subquery_correlated_same_name	no shared name
+zigquery/syntax/query/subquery_correlated_same_name	subquery reads a cte
+zigquery/syntax/query/subquery_correlated_same_name	outer query reads a cte
+zigquery/syntax/query/subquery_correlated_same_name	both read ctes
+zigquery/syntax/query/subquery_correlated_same_name	outer query is a join
+zigquery/syntax/query/subquery_correlated_same_name	subquery reads a join
 zigquery/syntax/query/subquery_scalar	null array scan
 zigquery/syntax/query/subquery_scalar	subselect qualifier
 zigquery/syntax/query/subquery_scalar	subquery expr with scalar type at SELECT
