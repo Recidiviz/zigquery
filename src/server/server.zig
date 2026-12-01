@@ -361,7 +361,7 @@ pub const Server = struct {
         m: router.Match,
     ) !http_server.Response {
         return switch (m.route) {
-            .discovery => discovery.handle(req.arena, s.endpoint),
+            .discovery => discovery.handle(req.arena, req.headers.host orelse s.endpoint),
             .debug_stats => s.handleDebugStats(req),
             .jobs_query => s.handleQuery(req, m.captures.get(0)),
             .jobs_get_query_results => s.handleGetQueryResults(
@@ -3004,6 +3004,53 @@ test "a resumable session URI names the Host the client sent, else the bind addr
         bare.extra_headers[0].value,
         try std.fmt.allocPrint(arena, "http://{s}/upload/", .{s.endpoint}),
     ));
+}
+
+test "discovery names the Host the client sent, else the bind address" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    var s = try Server.init(testing.allocator, testing.io, .{ .project = "test" });
+    defer s.deinit();
+
+    // bq 2.1 asks for the second path; earlier releases ask for the first.
+    for ([_][]const u8{ "/discovery/v1/apis/bigquery/v2/rest", "/$discovery/rest" }) |path| {
+        const addressed = try s.handler().func(s.handler().ctx, &.{
+            .method = .GET,
+            .path = path,
+            .query = "version=v2",
+            .headers = .{ .host = "bigquery-emulator:9050" },
+            .body = "",
+            .arena = arena,
+        });
+        try testing.expectEqual(std.http.Status.ok, addressed.status);
+        try testing.expect(std.mem.indexOf(
+            u8,
+            addressed.body,
+            "\"rootUrl\": \"http://bigquery-emulator:9050/\"",
+        ) != null);
+    }
+
+    const bare = try requestQuery(s, arena, .GET, "/$discovery/rest", "version=v2", "");
+    try testing.expect(std.mem.indexOf(
+        u8,
+        bare.body,
+        try std.fmt.allocPrint(arena, "\"rootUrl\": \"http://{s}/\"", .{s.endpoint}),
+    ) != null);
+
+    // The request googleapiclient builds for jobs.query from that document.
+    const queried = try requestQuery(
+        s,
+        arena,
+        .POST,
+        "/bigquery/v2/projects/test/queries",
+        "alt=json",
+        \\{"query":"SELECT 17 AS x","useLegacySql":false}
+        ,
+    );
+    try testing.expectEqual(std.http.Status.ok, queried.status);
+    try testing.expect(std.mem.indexOf(u8, queried.body, "\"v\":\"17\"") != null);
 }
 
 test "jobs.insert binds a positional parameter" {
