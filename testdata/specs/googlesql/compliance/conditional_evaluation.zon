@@ -129,7 +129,7 @@
         },
         .{
             .desc = "correlated_subquery_with_top1_in_if",
-            .unsupported_in_bigquery = "BigQuery evaluates the correlated-subquery branch instead of skipping it, unlike this test's expected rows (recidiviz-bigquery-sandbox, 2026-08-23)",
+            .unsupported_in_bigquery = "\"Correlated subqueries that reference other tables are not supported unless they can be de-correlated, such as by transforming them into an efficient JOIN.\" (recidiviz-bigquery-sandbox, 2026-12-01)",
             .sql =
             \\# Correlated subqueries
             \\SELECT IF(
@@ -138,32 +138,18 @@
             \\    (SELECT 1/a FROM T WHERE a < outerT.b ORDER BY a LIMIT 1))
             \\  FROM T outerT
             ,
-            .unordered = true,
-            .rows = .{
-                .{1},
-                .{1},
-                .{null},
-                .{1},
-                .{1},
-            },
+            .expect_error_any = true,
         },
         .{
             .desc = "correlated_subquery_with_top1_in_case",
-            .unsupported_in_bigquery = "BigQuery evaluates the correlated-subquery branch instead of skipping it, unlike this test's expected rows (recidiviz-bigquery-sandbox, 2026-08-23)",
+            .unsupported_in_bigquery = "\"Correlated subqueries that reference other tables are not supported unless they can be de-correlated, such as by transforming them into an efficient JOIN.\" (recidiviz-bigquery-sandbox, 2026-12-01)",
             .sql =
             \\SELECT CASE
             \\    WHEN (SELECT COUNT(*) FROM T WHERE a < outerT.b) > 0 THEN 1
             \\    ELSE (SELECT a/(a-1) FROM T WHERE a < outerT.b ORDER BY a LIMIT 1) END
             \\  FROM T outerT
             ,
-            .unordered = true,
-            .rows = .{
-                .{1},
-                .{1},
-                .{null},
-                .{1},
-                .{1},
-            },
+            .expect_error_any = true,
         },
         .{
             .desc = "correlated_subquery_in_false_branch",
