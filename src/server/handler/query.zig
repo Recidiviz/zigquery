@@ -133,8 +133,8 @@ pub const Job = struct {
     project_id: []const u8,
     job_id: []const u8,
     /// The table in the anonymous dataset that holds a query job's result, empty for other
-    /// kinds. Separate from job_id, which the client may choose: a table id has to pass
-    /// grpc/read_service.isSafeIdentifier.
+    /// kinds and for a query job that names its own destination table. Separate from job_id,
+    /// which the client may choose: a table id has to pass grpc/read_service.isSafeIdentifier.
     destination_table_id: []const u8,
     /// The rows and schema, kept rather than a finished body: getQueryResults
     /// picks maxResults and formatOptions per request, and the request that
