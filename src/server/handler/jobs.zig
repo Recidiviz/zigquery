@@ -58,8 +58,11 @@ pub fn parametersFromJobConfig(
 pub const JobResource = struct {
     project_id: []const u8,
     job_id: []const u8,
-    /// The result's table in the anonymous dataset.
-    destination_table_id: []const u8,
+    destination: union(enum) {
+        /// The result's table in the anonymous dataset.
+        anonymous: []const u8,
+        table: Destination,
+    },
     sql: []const u8,
     endpoint: []const u8,
     /// Go accumulates len() of each rendered cell string.
@@ -75,11 +78,18 @@ pub fn writeJobResource(
     out: *std.ArrayList(u8),
     j: JobResource,
 ) !void {
-    // One hidden dataset for every anonymous result, not one per job.
-    var dest = pb.TableReference{
-        .project_id = j.project_id,
-        .dataset_id = job_rows_vtab.anon_segment,
-        .table_id = j.destination_table_id,
+    var dest: pb.TableReference = switch (j.destination) {
+        // One hidden dataset for every anonymous result, not one per job.
+        .anonymous => |table_id| .{
+            .project_id = j.project_id,
+            .dataset_id = job_rows_vtab.anon_segment,
+            .table_id = table_id,
+        },
+        .table => |t| .{
+            .project_id = t.project_id,
+            .dataset_id = t.dataset_id,
+            .table_id = t.table_id,
+        },
     };
     var use_legacy = pb.BoolValue{ .value = false };
     var cfg_query = pb.JobConfigurationQuery{
@@ -196,7 +206,7 @@ test "job resource matches the Go emulator's shape" {
     try writeJobResource(arena, &out, .{
         .project_id = "test",
         .job_id = "JOBID",
-        .destination_table_id = "ANONID",
+        .destination = .{ .anonymous = "ANONID" },
         .sql = "SELECT 1 AS col",
         .endpoint = "0.0.0.0:19050",
         .total_bytes = 1,
@@ -212,6 +222,31 @@ test "job resource matches the Go emulator's shape" {
     , out.items);
 }
 
+test "a job with a destination table reports that table" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    var out: std.ArrayList(u8) = .empty;
+    try writeJobResource(arena, &out, .{
+        .project_id = "test",
+        .job_id = "JOBID",
+        .destination = .{ .table = .{ .project_id = "other", .dataset_id = "d", .table_id = "t" } },
+        .sql = "SELECT 1 AS col",
+        .endpoint = "0.0.0.0:19050",
+        .total_bytes = 1,
+        .unix_seconds = 1785011395,
+        .outcome = .{ .statement_type = .select },
+    });
+
+    const v = try std.json.parseFromSliceLeaky(std.json.Value, arena, out.items, .{});
+    const query = v.object.get("configuration").?.object.get("query").?.object;
+    const dst = query.get("destinationTable").?.object;
+    try testing.expectEqualStrings("other", dst.get("projectId").?.string);
+    try testing.expectEqualStrings("d", dst.get("datasetId").?.string);
+    try testing.expectEqualStrings("t", dst.get("tableId").?.string);
+}
+
 test "the job resource parses and reports DONE" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
@@ -221,7 +256,7 @@ test "the job resource parses and reports DONE" {
     try writeJobResource(arena, &out, .{
         .project_id = "p",
         .job_id = "j",
-        .destination_table_id = "anon",
+        .destination = .{ .anonymous = "anon" },
         .sql = "SELECT 1",
         .endpoint = "h:1",
         .total_bytes = 0,
@@ -277,7 +312,7 @@ test "a DML job reports its statement type, affected rows and DML stats" {
         try writeJobResource(arena, &out, .{
             .project_id = "p",
             .job_id = "j",
-            .destination_table_id = "anon",
+            .destination = .{ .anonymous = "anon" },
             .sql = "<statement>",
             .endpoint = "h:1",
             .total_bytes = 0,

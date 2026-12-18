@@ -2145,7 +2145,8 @@ pub const Server = struct {
         // A query job may carry a destination table: this is how view
         // materialization writes results. Run the DDL form instead of the
         // bare SELECT, then record the resulting table's metadata.
-        const res = if (jobs_handler.destinationFromJobConfig(job)) |dst| blk: {
+        const requested_destination = jobs_handler.destinationFromJobConfig(job);
+        const res = if (requested_destination) |dst| blk: {
             // BigQuery refuses the job before running anything when the
             // destination's dataset does not exist; so does the engine's own
             // check inside the DDL below, but this one names the dataset in
@@ -2225,11 +2226,16 @@ pub const Server = struct {
         }
 
         var resource: std.ArrayList(u8) = .empty;
-        const destination_table_id = try query_handler.randomId(arena, &s.rng);
+        // A job that names its destination has its rows there and gets no anonymous table.
+        const destination: @FieldType(jobs_handler.JobResource, "destination") =
+            if (requested_destination) |dst|
+                .{ .table = dst }
+            else
+                .{ .anonymous = try query_handler.randomId(arena, &s.rng) };
         try jobs_handler.writeJobResource(arena, &resource, .{
             .project_id = project_id,
             .job_id = job_id,
-            .destination_table_id = destination_table_id,
+            .destination = destination,
             .sql = sql,
             .endpoint = s.endpoint,
             .total_bytes = res.total_bytes,
@@ -2241,21 +2247,26 @@ pub const Server = struct {
             project_id,
             job_id,
             .query,
-            destination_table_id,
+            switch (destination) {
+                .anonymous => |table_id| table_id,
+                .table => "",
+            },
             res.set.?,
             resource.items,
         );
-        // The destination table the resource above advertises. Registered now,
-        // eagerly, because it costs nothing to: the rows are already in the
-        // store and the table is a view onto them rather than a copy
-        // (docs/MATERIALIZE_COST.md §4d).
-        const stored = s.jobs.get(job_id) orelse return error.JobMissing;
-        s.registerJobDestination(arena, project_id, stored) catch |err| {
-            // Not fatal to the job, which has already run and been stored: the
-            // client's result is unaffected and only a read of the destination
-            // would notice.
-            std.log.warn("job {s}: destination table unavailable: {t}", .{ job_id, err });
-        };
+        if (destination == .anonymous) {
+            // The anonymous table the resource above advertises. Registered now,
+            // eagerly, because it costs nothing to: the rows are already in the
+            // store and the table is a view onto them rather than a copy
+            // (docs/MATERIALIZE_COST.md §4d).
+            const stored = s.jobs.get(job_id) orelse return error.JobMissing;
+            s.registerJobDestination(arena, project_id, stored) catch |err| {
+                // Not fatal to the job, which has already run and been stored: the
+                // client's result is unaffected and only a read of the destination
+                // would notice.
+                std.log.warn("job {s}: destination table unavailable: {t}", .{ job_id, err });
+            };
+        }
         return .{ .body = resource.items };
     }
 
@@ -3203,6 +3214,84 @@ test "a materialization job binds its query parameters" {
     );
     try testing.expectEqual(std.http.Status.ok, read.status);
     try testing.expectEqualStrings("ok!", try onlyCell(arena, read.body));
+}
+
+test "a query job reports the destination table it was asked to write to" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    var s = try Server.init(testing.allocator, testing.io, .{ .project = "test" });
+    defer s.deinit();
+
+    _ = try request(s, arena, .POST, "/projects/test/datasets",
+        \\{"datasetReference":{"projectId":"test","datasetId":"d"}}
+    );
+
+    const inserted = try request(s, arena, .POST, "/projects/test/jobs",
+        \\{"jobReference":{"projectId":"test","jobId":"dest-job"},
+        \\ "configuration":{"query":{"query":"SELECT 1 AS x",
+        \\ "destinationTable":{"projectId":"test","datasetId":"d","tableId":"out"}}}}
+    );
+    try testing.expectEqual(std.http.Status.ok, inserted.status);
+    const polled = try request(s, arena, .GET, "/projects/test/jobs/dest-job", "");
+    try testing.expectEqual(std.http.Status.ok, polled.status);
+
+    const want =
+        \\"destinationTable":{"projectId":"test","datasetId":"d","tableId":"out"}
+    ;
+    for ([_][]const u8{ inserted.body, polled.body }) |body| {
+        try testing.expect(std.mem.indexOf(u8, body, want) != null);
+    }
+}
+
+test "a query job without a destination table reports its anonymous table" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    var s = try Server.init(testing.allocator, testing.io, .{ .project = "test" });
+    defer s.deinit();
+
+    const inserted = try request(s, arena, .POST, "/projects/test/jobs",
+        \\{"jobReference":{"projectId":"test","jobId":"anon-job"},
+        \\ "configuration":{"query":{"query":"SELECT 1 AS x"}}}
+    );
+    try testing.expectEqual(std.http.Status.ok, inserted.status);
+    const polled = try request(s, arena, .GET, "/projects/test/jobs/anon-job", "");
+    try testing.expectEqual(std.http.Status.ok, polled.status);
+
+    var table_ids: [2][]const u8 = undefined;
+    for ([_][]const u8{ inserted.body, polled.body }, &table_ids) |body, *table_id| {
+        const v = try std.json.parseFromSliceLeaky(std.json.Value, arena, body, .{});
+        const query = v.object.get("configuration").?.object.get("query").?.object;
+        const dst = query.get("destinationTable").?.object;
+        try testing.expectEqualStrings("test", dst.get("projectId").?.string);
+        try testing.expectEqualStrings("_anon", dst.get("datasetId").?.string);
+        table_id.* = dst.get("tableId").?.string;
+    }
+    try testing.expectEqualStrings(table_ids[0], table_ids[1]);
+    try testing.expectEqual(@as(usize, 1), (try s.staleJobTableNames(arena)).len);
+}
+
+test "a query job with a destination table leaves no job-result table behind" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    var s = try Server.init(testing.allocator, testing.io, .{ .project = "test" });
+    defer s.deinit();
+
+    _ = try request(s, arena, .POST, "/projects/test/datasets",
+        \\{"datasetReference":{"projectId":"test","datasetId":"d"}}
+    );
+    const res = try request(s, arena, .POST, "/projects/test/jobs",
+        \\{"configuration":{"query":{"query":"SELECT 1 AS x",
+        \\ "destinationTable":{"projectId":"test","datasetId":"d","tableId":"out"}}}}
+    );
+    try testing.expectEqual(std.http.Status.ok, res.status);
+
+    try testing.expectEqual(@as(usize, 0), (try s.staleJobTableNames(arena)).len);
 }
 
 test "a bad query returns 400 in the BigQuery error shape" {
